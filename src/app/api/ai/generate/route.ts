@@ -8,7 +8,28 @@ type GoalItem = { title: string; description: string; bloomLevel?: string; paren
 const NL_SYSTEM =
   "Je bent een expert in het Nederlands mbo-onderwijs en curriculumontwerp. " +
   "Je werkt volgens de richtlijnen van kwalificatiedossiers (KBB/SBB), Bloom-taxonomie en constructief alignment. " +
-  "Je antwoordt altijd in het Nederlands en alleen met geldige JSON in het gevraagde formaat.";
+  "Je antwoordt altijd in het Nederlands en alleen met geldige JSON in het gevraagde formaat. " +
+  "Alle velden in je JSON-antwoord zijn platte strings; lijsten geef je als \u00e9\u00e9n string met enters en ' - ' (nooit arrays of geneste objecten als veldwaarde).";
+
+function asText(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (v == null) return "";
+  if (Array.isArray(v)) {
+    return v
+      .map((item) => {
+        if (typeof item === "string") return `- ${item}`;
+        if (item && typeof item === "object") {
+          return `- ${Object.entries(item as Record<string, unknown>)
+            .map(([k, val]) => `${k}: ${typeof val === "object" ? JSON.stringify(val) : String(val)}`)
+            .join(" | ")}`;
+        }
+        return `- ${String(item)}`;
+      })
+      .join("\n");
+  }
+  if (typeof v === "object") return JSON.stringify(v, null, 2);
+  return String(v);
+}
 
 export async function POST(req: NextRequest) {
   return withAuth(req, async ({ user }) => {
@@ -64,7 +85,13 @@ async function generateGeneralGoals(userId: number, body: { dossierId: number; c
       `Antwoord als JSON: {"goals": [{"title": "...", "description": "...", "bloomLevel": "..."}]}`
   );
   await logGeneration(userId, "general-goals", input, JSON.stringify(result));
-  return NextResponse.json({ goals: result.goals ?? [] });
+  const goals = (result.goals ?? []).map((g) => ({
+    ...g,
+    title: asText(g.title),
+    description: asText(g.description),
+    bloomLevel: asText(g.bloomLevel ?? ""),
+  }));
+  return NextResponse.json({ goals });
 }
 
 async function analyzeDossier(userId: number, body: { dossierId: number }) {
@@ -161,7 +188,13 @@ ${input}
       `Antwoord als JSON: {"goals": [{"title": "...", "description": "...", "bloomLevel": "..."}]}`
   );
   await logGeneration(userId, "traject-goals", input, JSON.stringify(result));
-  return NextResponse.json({ goals: result.goals ?? [] });
+  const goals = (result.goals ?? []).map((g) => ({
+    ...g,
+    title: asText(g.title),
+    description: asText(g.description),
+    bloomLevel: asText(g.bloomLevel ?? ""),
+  }));
+  return NextResponse.json({ goals });
 }
 
 async function generateModuleGoals(
@@ -207,7 +240,13 @@ async function generateModuleGoals(
       `Antwoord als JSON: {"goals": [{"title": "...", "description": "...", "bloomLevel": "...", "parentGoalIndex": 0}]}`
   );
   await logGeneration(userId, "module-goals", input, JSON.stringify(result));
-  return NextResponse.json({ goals: result.goals ?? [] });
+  const goals = (result.goals ?? []).map((g) => ({
+    ...g,
+    title: asText(g.title),
+    description: asText(g.description),
+    bloomLevel: asText(g.bloomLevel ?? ""),
+  }));
+  return NextResponse.json({ goals });
 }
 
 async function generateLessonPlan(
@@ -243,7 +282,14 @@ async function generateLessonPlan(
       `Antwoord als JSON: {"title": "...", "introduction": "...", "activities": "...", "materials": "...", "assessment": "..."}`
   );
   await logGeneration(userId, "lesson-plan", input, JSON.stringify(result));
-  return NextResponse.json({ plan: result });
+  const plan = {
+    title: asText(result.title),
+    introduction: asText(result.introduction),
+    activities: asText(result.activities),
+    materials: asText(result.materials),
+    assessment: asText(result.assessment),
+  };
+  return NextResponse.json({ plan });
 }
 
 async function generateLessonGoals(userId: number, body: { moduleId: number; context?: string }) {
@@ -277,7 +323,16 @@ async function generateLessonGoals(userId: number, body: { moduleId: number; con
       `Antwoord als JSON: {"lessons": [{"lessonId": 0, "goals": [{"title": "...", "description": "...", "bloomLevel": "...", "parentGoalId": 0}]}]}`
   );
   await logGeneration(userId, "lesson-goals", input, JSON.stringify(result));
-  return NextResponse.json({ lessons: result.lessons ?? [] });
+  const lessons = (result.lessons ?? []).map((l) => ({
+    lessonId: l.lessonId,
+    goals: (l.goals ?? []).map((g) => ({
+      ...g,
+      title: asText(g.title),
+      description: asText(g.description),
+      bloomLevel: asText(g.bloomLevel ?? ""),
+    })),
+  }));
+  return NextResponse.json({ lessons });
 }
 
 async function generateFinalAssignment(userId: number, body: { moduleId: number; context?: string }) {
@@ -303,7 +358,12 @@ async function generateFinalAssignment(userId: number, body: { moduleId: number;
       `Antwoord als JSON: {"title": "...", "description": "...", "criteria": "..."}`
   );
   await logGeneration(userId, "final-assignment", input, JSON.stringify(result));
-  return NextResponse.json({ assignment: result });
+  const assignment = {
+    title: asText(result.title),
+    description: asText(result.description),
+    criteria: asText(result.criteria),
+  };
+  return NextResponse.json({ assignment });
 }
 
 async function generateAssignments(
@@ -325,5 +385,10 @@ async function generateAssignments(
       `Antwoord als JSON: {"assignments": [{"title": "...", "description": "...", "type": "individueel|duo|groep|huiswerk"}]}`
   );
   await logGeneration(userId, "assignments", input, JSON.stringify(result));
-  return NextResponse.json({ assignments: result.assignments ?? [] });
+  const assignments = (result.assignments ?? []).map((a) => ({
+    title: asText(a.title),
+    description: asText(a.description),
+    type: asText(a.type) || "opdracht",
+  }));
+  return NextResponse.json({ assignments });
 }
