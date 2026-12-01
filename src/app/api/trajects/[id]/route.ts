@@ -14,6 +14,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           orderBy: { order: "asc" },
           include: {
             goals: { orderBy: { order: "asc" }, include: { parentGoal: { select: { id: true, title: true } } } },
+            assignments: { orderBy: { createdAt: "asc" } },
             lessons: {
               orderBy: { numberInModule: "asc" },
               include: {

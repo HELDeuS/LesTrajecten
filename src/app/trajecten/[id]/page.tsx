@@ -20,6 +20,7 @@ export default async function TrajectPage({ params }: { params: Promise<{ id: st
         orderBy: { order: "asc" },
         include: {
           goals: { orderBy: { order: "asc" }, include: { parentGoal: { select: { id: true, title: true } } } },
+          assignments: { orderBy: { createdAt: "asc" } },
           lessons: {
             orderBy: { numberInModule: "asc" },
             include: {

@@ -109,15 +109,17 @@ model Traject {
 }
 
 model Module {
-  id          Int            @id @default(autoincrement())
-  trajectId   Int
-  traject     Traject        @relation(fields: [trajectId], references: [id], onDelete: Cascade)
-  title       String
-  description String?
-  weeks       Int            @default(6)
-  order       Int            @default(0)
-  goals       LearningGoal[]
-  lessons     Lesson[]
+  id             Int            @id @default(autoincrement())
+  trajectId      Int
+  traject        Traject        @relation(fields: [trajectId], references: [id], onDelete: Cascade)
+  title          String
+  description    String?
+  weeks          Int            @default(6)
+  order          Int            @default(0)
+  assignmentMode String         @default("perLesson")
+  goals          LearningGoal[]
+  lessons        Lesson[]
+  assignments    Assignment[]
 }
 
 model Lesson {
@@ -152,13 +154,15 @@ model LessonGoal {
 }
 
 model Assignment {
-  id          Int    @id @default(autoincrement())
-  lessonId    Int
-  lesson      Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  id          Int      @id @default(autoincrement())
+  lessonId    Int?
+  lesson      Lesson?  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  moduleId    Int?
+  module      Module?  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   title       String
   description String
-  type        String @default("opdracht")
-  aiGenerated Boolean @default(false)
+  type        String   @default("opdracht")
+  aiGenerated Boolean  @default(false)
   createdAt   DateTime @default(now())
 }
 

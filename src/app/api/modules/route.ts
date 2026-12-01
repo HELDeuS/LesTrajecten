@@ -50,6 +50,9 @@ export async function PATCH(req: NextRequest) {
         ...(description !== undefined && { description }),
         ...(weeks !== undefined && { weeks: Number(weeks) }),
         ...(order !== undefined && { order }),
+        ...(body.assignmentMode !== undefined && {
+          assignmentMode: body.assignmentMode === "final" ? "final" : "perLesson",
+        }),
       },
     });
     await renumberTraject(module.trajectId);

@@ -20,10 +20,13 @@ type Module = {
   description: string | null;
   weeks: number;
   order: number;
+  assignmentMode: string;
   goals: Goal[];
   lessons: Lesson[];
+  assignments: Assignment[];
 };
-type Assignment = { id: number; title: string; description: string; type: string };
+type Assignment = { id: number; title: string; description: string; type: string; aiGenerated: boolean };
+type FinalProposal = { moduleId: number; title: string; description: string; criteria: string };
 type Lesson = {
   id: number;
   number: number;
@@ -63,6 +66,7 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [newModule, setNewModule] = useState({ title: "", description: "", weeks: "6" });
+  const [finalProposal, setFinalProposal] = useState<FinalProposal | null>(null);
 
   const totalWeeks = modules.reduce((s, m) => s + m.weeks, 0);
   const totalLessons = modules.reduce((s, m) => s + m.lessons.length, 0);
@@ -167,6 +171,46 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
 
   async function updateLesson(lessonId: number, patch: Record<string, unknown>) {
     await api(`/api/lessons/${lessonId}`, "PATCH", patch);
+    await reload();
+  }
+
+  async function generateFinalAssignment(m: Module) {
+    setBusy(`final-${m.id}`);
+    setError(null);
+    try {
+      const data = await api("/api/ai/generate", "POST", { kind: "final-assignment", moduleId: m.id });
+      setFinalProposal({
+        moduleId: m.id,
+        title: data.assignment.title || "",
+        description: data.assignment.description || "",
+        criteria: data.assignment.criteria || "",
+      });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveFinalProposal(p: FinalProposal) {
+    setError(null);
+    try {
+      await api("/api/assignments", "POST", {
+        moduleId: p.moduleId,
+        title: p.title,
+        description: p.description + (p.criteria ? `\n\nBeoordelingscriteria:\n${p.criteria}` : ""),
+        type: "eindopdracht",
+        aiGenerated: true,
+      });
+      setFinalProposal(null);
+      await reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function deleteAnyAssignment(id: number) {
+    await api(`/api/assignments?id=${id}`, "DELETE");
     await reload();
   }
 
@@ -354,6 +398,18 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
             </details>
           )}
 
+          <ModuleAssignmentPanel
+            module={m}
+            proposal={finalProposal?.moduleId === m.id ? finalProposal : null}
+            busy={busy}
+            onUpdate={(patch) => updateModule(m.id, patch)}
+            onGenerate={() => generateFinalAssignment(m)}
+            onEditProposal={(patch) => finalProposal && setFinalProposal({ ...finalProposal, ...patch })}
+            onSaveProposal={saveFinalProposal}
+            onDismissProposal={() => setFinalProposal(null)}
+            onDeleteAssignment={deleteAnyAssignment}
+          />
+
           <div className="space-y-3">
             {m.lessons.map((lesson) => (
               <LessonCard
@@ -412,6 +468,114 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
           ingepland vanaf de startdatum.
         </p>
       </form>
+    </div>
+  );
+}
+
+function ModuleAssignmentPanel({
+  module,
+  proposal,
+  busy,
+  onUpdate,
+  onGenerate,
+  onEditProposal,
+  onSaveProposal,
+  onDismissProposal,
+  onDeleteAssignment,
+}: {
+  module: Module;
+  proposal: FinalProposal | null;
+  busy: string | null;
+  onUpdate: (patch: Record<string, unknown>) => Promise<void>;
+  onGenerate: () => void;
+  onEditProposal: (patch: Partial<FinalProposal>) => void;
+  onSaveProposal: (p: FinalProposal) => Promise<void>;
+  onDismissProposal: () => void;
+  onDeleteAssignment: (id: number) => Promise<void>;
+}) {
+  const isFinal = module.assignmentMode === "final";
+  const finals = module.assignments.filter((a) => a.type === "eindopdracht");
+  return (
+    <div className="border border-slate-200 rounded-lg p-3 space-y-3">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs font-medium text-slate-500">Opdrachten:</span>
+        <select
+          className="input text-xs px-2 py-1 w-80"
+          value={module.assignmentMode}
+          onChange={(e) => onUpdate({ assignmentMode: e.target.value })}
+        >
+          <option value="perLesson">Losse lesopdrachten per les</option>
+          <option value="final">Doorlopende eindopdracht — oplevering aan einde periode</option>
+        </select>
+        {isFinal && (
+          <button
+            onClick={onGenerate}
+            className="btn-secondary text-xs px-2 py-1"
+            disabled={busy === `final-${module.id}`}
+          >
+            {busy === `final-${module.id}` ? "AI genereert..." : "✨ AI eindopdracht voorstellen"}
+          </button>
+        )}
+      </div>
+      {isFinal && (
+        <div className="space-y-2">
+          {finals.length === 0 && !proposal && (
+            <p className="text-xs text-slate-400">Nog geen eindopdracht voor deze periode.</p>
+          )}
+          {finals.length > 0 && (
+            <ul className="space-y-2">
+              {finals.map((a) => (
+                <li
+                  key={a.id}
+                  className="border border-amber-200 bg-amber-50/60 rounded-lg p-3 flex justify-between gap-4"
+                >
+                  <div>
+                    <p className="text-sm font-medium">
+                      {a.title}
+                      <span className="badge bg-amber-100 text-amber-800 ml-1">eindopdracht</span>
+                      {a.aiGenerated && <span className="badge bg-emerald-50 text-emerald-700 ml-1">AI</span>}
+                    </p>
+                    <p className="text-sm text-slate-600 whitespace-pre-line">{a.description}</p>
+                  </div>
+                  <button onClick={() => onDeleteAssignment(a.id)} className="btn-danger text-xs px-2 py-1 h-fit">
+                    Verwijder
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {proposal && (
+            <div className="border border-indigo-200 bg-indigo-50/50 rounded-lg p-3 space-y-2">
+              <input
+                className="input"
+                value={proposal.title}
+                onChange={(e) => onEditProposal({ title: e.target.value })}
+                placeholder="Titel eindopdracht"
+              />
+              <textarea
+                className="input min-h-20"
+                value={proposal.description}
+                onChange={(e) => onEditProposal({ description: e.target.value })}
+                placeholder="Beschrijving: eindproduct, oplevervorm en -moment"
+              />
+              <textarea
+                className="input min-h-16"
+                value={proposal.criteria}
+                onChange={(e) => onEditProposal({ criteria: e.target.value })}
+                placeholder="Beoordelingscriteria (gekoppeld aan de leerdoelen)"
+              />
+              <div className="flex gap-2">
+                <button onClick={() => onSaveProposal(proposal)} className="btn-primary text-xs px-2 py-1">
+                  Eindopdracht opslaan
+                </button>
+                <button onClick={onDismissProposal} className="btn-danger text-xs px-2 py-1">
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -34,6 +34,9 @@ export async function POST(req: NextRequest) {
       if (kind === "assignments") {
         return await generateAssignments(user.id, body);
       }
+      if (kind === "final-assignment") {
+        return await generateFinalAssignment(user.id, body);
+      }
       return NextResponse.json({ error: "Onbekend generatietype." }, { status: 400 });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -232,6 +235,32 @@ async function generateLessonPlan(
   );
   await logGeneration(userId, "lesson-plan", input, JSON.stringify(result));
   return NextResponse.json({ plan: result });
+}
+
+async function generateFinalAssignment(userId: number, body: { moduleId: number; context?: string }) {
+  const module = await db.module.findUnique({
+    where: { id: Number(body.moduleId) },
+    include: {
+      traject: { include: { goals: { where: { scope: "TRAJECT" }, orderBy: { order: "asc" } } } },
+      goals: { orderBy: { order: "asc" }, include: { parentGoal: true } },
+      lessons: { orderBy: { numberInModule: "asc" }, select: { title: true } },
+    },
+  });
+  if (!module) throw new AiError("Module niet gevonden.", 404);
+  const goalText =
+    module.goals
+      .map((g) => `- ${g.title}: ${g.description}${g.parentGoal ? ` (trajectdoel: ${g.parentGoal.title})` : ""}`)
+      .join("\n") || "geen moduledoelen";
+  const trajectGoalText =
+    module.traject.goals.map((g) => `- ${g.title}: ${g.description}`).join("\n") || "geen trajectdoelen";
+  const input = `Vak: ${module.traject.subject}\nPeriode: ${module.title} (${module.weeks} weken)\nModuledoelen:\n${goalText}\nTrajectdoelen:\n${trajectGoalText}\nLessen in deze periode: ${module.lessons.map((l) => l.title).join("; ") || "geen"}\nExtra context: ${body.context || "geen"}`;
+  const result = await aiJson<{ title: string; description: string; criteria: string }>(
+    NL_SYSTEM,
+    `Ontwerp \u00e9\u00e9n doorlopende eindopdracht voor deze periode, die aan het einde van de periode wordt opgeleverd en alle moduledoelen dekt. Beschrijf het eindproduct, de oplevervorm (wat moet ingeleverd worden en wanneer) en concrete beoordelingscriteria gekoppeld aan de leerdoelen.\n\n${input}\n\n` +
+      `Antwoord als JSON: {"title": "...", "description": "...", "criteria": "..."}`
+  );
+  await logGeneration(userId, "final-assignment", input, JSON.stringify(result));
+  return NextResponse.json({ assignment: result });
 }
 
 async function generateAssignments(
