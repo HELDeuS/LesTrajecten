@@ -21,9 +21,12 @@ export class AiError extends Error {
  * Backwards-compatibel: zonder AI_* vallen MISTRAL_API_KEY/MISTRAL_MODEL terug.
  */
 export function aiConfig() {
-  const baseUrl = (process.env.AI_BASE_URL || "https://api.mistral.ai/v1").replace(/\/+$/, "");
-  const apiKey = process.env.AI_API_KEY || process.env.MISTRAL_API_KEY || "";
-  const model = process.env.AI_MODEL || process.env.MISTRAL_MODEL || "mistral-large-latest";
+  const baseUrl = (process.env.AI_BASE_URL || "https://api.mistral.ai/v1")
+    .split(/\s+#/)[0]
+    .trim()
+    .replace(/\/+$/, "");
+  const apiKey = (process.env.AI_API_KEY || process.env.MISTRAL_API_KEY || "").trim();
+  const model = (process.env.AI_MODEL || process.env.MISTRAL_MODEL || "mistral-large-latest").trim();
   return { baseUrl, apiKey, model };
 }
 
