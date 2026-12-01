@@ -26,7 +26,16 @@ type Module = {
   assignments: Assignment[];
 };
 type Assignment = { id: number; title: string; description: string; type: string; aiGenerated: boolean };
-type FinalProposal = { moduleId: number; title: string; description: string; criteria: string };
+type FinalProposal = { moduleId: number; title: string; description: string; criteria: string; fromAi: boolean };
+type LessonGoalProposal = {
+  moduleId: number;
+  lessons: {
+    lessonId: number;
+    lessonNumber: number;
+    lessonTitle: string;
+    goals: { title: string; description: string; bloomLevel?: string; parentGoalId?: number | null }[];
+  }[];
+};
 type Lesson = {
   id: number;
   number: number;
@@ -69,6 +78,7 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
   const [finalProposal, setFinalProposal] = useState<FinalProposal | null>(null);
   const [moduleGoalSel, setModuleGoalSel] = useState<Record<number, number[] | null>>({});
   const [moduleContext, setModuleContext] = useState<Record<number, string>>({});
+  const [lessonGoalProposal, setLessonGoalProposal] = useState<LessonGoalProposal | null>(null);
 
   const totalWeeks = modules.reduce((s, m) => s + m.weeks, 0);
   const totalLessons = modules.reduce((s, m) => s + m.lessons.length, 0);
@@ -201,12 +211,17 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
     setBusy(`final-${m.id}`);
     setError(null);
     try {
-      const data = await api("/api/ai/generate", "POST", { kind: "final-assignment", moduleId: m.id });
+      const data = await api("/api/ai/generate", "POST", {
+        kind: "final-assignment",
+        moduleId: m.id,
+        context: moduleContext[m.id] || "",
+      });
       setFinalProposal({
         moduleId: m.id,
         title: data.assignment.title || "",
         description: data.assignment.description || "",
         criteria: data.assignment.criteria || "",
+        fromAi: true,
       });
     } catch (err) {
       setError((err as Error).message);
@@ -223,7 +238,7 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
         title: p.title,
         description: p.description + (p.criteria ? `\n\nBeoordelingscriteria:\n${p.criteria}` : ""),
         type: "eindopdracht",
-        aiGenerated: true,
+        aiGenerated: p.fromAi === true,
       });
       setFinalProposal(null);
       await reload();
@@ -235,6 +250,91 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
   async function deleteAnyAssignment(id: number) {
     await api(`/api/assignments?id=${id}`, "DELETE");
     await reload();
+  }
+
+  async function generateLessonGoals(m: Module) {
+    setBusy(`lesson-goals-${m.id}`);
+    setError(null);
+    try {
+      const data = await api("/api/ai/generate", "POST", {
+        kind: "lesson-goals",
+        moduleId: m.id,
+        context: moduleContext[m.id] || "",
+      });
+      const lessons = (data.lessons || []).map(
+        (l: { lessonId: number; goals: LessonGoalProposal["lessons"][number]["goals"] }) => {
+          const les = m.lessons.find((x) => x.id === l.lessonId);
+          return {
+            lessonId: l.lessonId,
+            lessonNumber: les?.numberInModule ?? 0,
+            lessonTitle: les?.title ?? "",
+            goals: l.goals || [],
+          };
+        }
+      );
+      setLessonGoalProposal({ moduleId: m.id, lessons });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function editLessonGoalProposal(lessonId: number, gi: number, patch: { title?: string; description?: string }) {
+    setLessonGoalProposal((prev) =>
+      prev
+        ? {
+            ...prev,
+            lessons: prev.lessons.map((l) =>
+              l.lessonId === lessonId
+                ? { ...l, goals: l.goals.map((g, i) => (i === gi ? { ...g, ...patch } : g)) }
+                : l
+            ),
+          }
+        : prev
+    );
+  }
+
+  function removeLessonGoalProposal(lessonId: number, gi: number) {
+    setLessonGoalProposal((prev) =>
+      prev
+        ? {
+            ...prev,
+            lessons: prev.lessons.map((l) =>
+              l.lessonId === lessonId ? { ...l, goals: l.goals.filter((_, i) => i !== gi) } : l
+            ),
+          }
+        : prev
+    );
+  }
+
+  async function saveLessonGoalProposal(p: LessonGoalProposal) {
+    setError(null);
+    try {
+      for (const l of p.lessons) {
+        if (!l.goals.length) continue;
+        const newIds: number[] = [];
+        for (const g of l.goals) {
+          const res = await api("/api/goals", "POST", {
+            scope: "LES",
+            moduleId: p.moduleId,
+            trajectId: traject.id,
+            title: g.title,
+            description: g.description,
+            bloomLevel: g.bloomLevel || null,
+            parentGoalId: g.parentGoalId ?? null,
+          });
+          newIds.push(res.goal.id);
+        }
+        const les = modules.find((mm) => mm.id === p.moduleId)?.lessons.find((x) => x.id === l.lessonId);
+        const existing = les ? les.goals.map((lg) => lg.learningGoalId) : [];
+        await api(`/api/lessons/${l.lessonId}`, "PATCH", { goalIds: [...existing, ...newIds] });
+      }
+      setLessonGoalProposal(null);
+      await reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
 
   async function generateLessonPlan(lesson: Lesson, goalIds: number[]) {
@@ -362,6 +462,13 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
                 >
                   {busy === `module-${m.id}` ? "AI verdeelt..." : "✨ AI verdeel doelen over periode"}
                 </button>
+                <button
+                  onClick={() => generateLessonGoals(m)}
+                  className="btn-secondary text-xs px-2 py-1"
+                  disabled={busy === `lesson-goals-${m.id}`}
+                >
+                  {busy === `lesson-goals-${m.id}` ? "AI verdeelt..." : "✨ AI lesdoelen per les"}
+                </button>
                 <button onClick={() => deleteModule(m.id)} className="btn-danger text-xs px-2 py-1">
                   Verwijder
                 </button>
@@ -481,7 +588,20 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
             onSaveProposal={saveFinalProposal}
             onDismissProposal={() => setFinalProposal(null)}
             onDeleteAssignment={deleteAnyAssignment}
+            onAddManual={() =>
+              setFinalProposal({ moduleId: m.id, title: "", description: "", criteria: "", fromAi: false })
+            }
           />
+
+          {lessonGoalProposal?.moduleId === m.id && (
+            <LessonGoalProposalPanel
+              proposal={lessonGoalProposal}
+              onEdit={editLessonGoalProposal}
+              onRemove={removeLessonGoalProposal}
+              onSave={() => saveLessonGoalProposal(lessonGoalProposal)}
+              onDismiss={() => setLessonGoalProposal(null)}
+            />
+          )}
 
           <div className="space-y-3">
             {m.lessons.map((lesson) => (
@@ -556,6 +676,7 @@ function ModuleAssignmentPanel({
   onSaveProposal,
   onDismissProposal,
   onDeleteAssignment,
+  onAddManual,
 }: {
   module: Module;
   proposal: FinalProposal | null;
@@ -566,6 +687,7 @@ function ModuleAssignmentPanel({
   onSaveProposal: (p: FinalProposal) => Promise<void>;
   onDismissProposal: () => void;
   onDeleteAssignment: (id: number) => Promise<void>;
+  onAddManual: () => void;
 }) {
   const isFinal = module.assignmentMode === "final";
   const finals = module.assignments.filter((a) => a.type === "eindopdracht");
@@ -582,13 +704,18 @@ function ModuleAssignmentPanel({
           <option value="final">Doorlopende eindopdracht — oplevering aan einde periode</option>
         </select>
         {isFinal && (
-          <button
-            onClick={onGenerate}
-            className="btn-secondary text-xs px-2 py-1"
-            disabled={busy === `final-${module.id}`}
-          >
-            {busy === `final-${module.id}` ? "AI genereert..." : "✨ AI eindopdracht voorstellen"}
-          </button>
+          <>
+            <button
+              onClick={onGenerate}
+              className="btn-secondary text-xs px-2 py-1"
+              disabled={busy === `final-${module.id}`}
+            >
+              {busy === `final-${module.id}` ? "AI genereert..." : "✨ AI eindopdracht voorstellen"}
+            </button>
+            <button onClick={onAddManual} className="btn-secondary text-xs px-2 py-1">
+              + Eindopdracht handmatig
+            </button>
+          </>
         )}
       </div>
       {isFinal && (
@@ -650,6 +777,67 @@ function ModuleAssignmentPanel({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function LessonGoalProposalPanel({
+  proposal,
+  onEdit,
+  onRemove,
+  onSave,
+  onDismiss,
+}: {
+  proposal: LessonGoalProposal;
+  onEdit: (lessonId: number, gi: number, patch: { title?: string; description?: string }) => void;
+  onRemove: (lessonId: number, gi: number) => void;
+  onSave: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="border border-indigo-200 bg-indigo-50/40 rounded-lg p-4 space-y-3">
+      <p className="text-sm font-medium">
+        AI-voorstel lesdoelen per les — bewerk naar inzicht; bij opslaan worden ze als lesdoelen aangemaakt en
+        automatisch aan de les gekoppeld:
+      </p>
+      {proposal.lessons.map((l) => (
+        <div key={l.lessonId} className="border border-slate-200 rounded-lg p-3 space-y-2 bg-white">
+          <p className="text-xs font-semibold text-slate-500">
+            Les {l.lessonNumber}
+            {l.lessonTitle ? `: ${l.lessonTitle}` : ""} — {l.goals.length} lesdoel{l.goals.length === 1 ? "" : "en"}
+          </p>
+          {l.goals.length === 0 && <p className="text-xs text-slate-400">Geen lesdoelen voorgesteld voor deze les.</p>}
+          {l.goals.map((g, gi) => (
+            <div key={gi} className="flex gap-2 items-start">
+              <div className="flex-1 space-y-1">
+                <input
+                  className="input text-sm"
+                  value={g.title}
+                  onChange={(e) => onEdit(l.lessonId, gi, { title: e.target.value })}
+                  placeholder="Titel lesdoel"
+                />
+                <textarea
+                  className="input text-sm min-h-12"
+                  value={g.description}
+                  onChange={(e) => onEdit(l.lessonId, gi, { description: e.target.value })}
+                  placeholder="Beschrijving / leeruitkomst"
+                />
+              </div>
+              <button onClick={() => onRemove(l.lessonId, gi)} className="btn-danger text-xs px-2 py-1 h-fit">
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      ))}
+      <div className="flex gap-2">
+        <button onClick={onSave} className="btn-primary text-xs px-2 py-1">
+          Alle lesdoelen opslaan
+        </button>
+        <button onClick={onDismiss} className="btn-danger text-xs px-2 py-1">
+          ✕ weggooien
+        </button>
+      </div>
     </div>
   );
 }
