@@ -337,7 +337,16 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
     }
   }
 
-  async function generateLessonPlan(lesson: Lesson, goalIds: number[]) {
+  async function generateLessonPlan(
+    lesson: Lesson,
+    goalIds: number[]
+  ): Promise<{
+    title: string;
+    introduction: string;
+    activities: string;
+    materials: string;
+    assessment: string;
+  } | null> {
     setBusy(`lesson-${lesson.id}`);
     setError(null);
     try {
@@ -347,9 +356,11 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
         goalIds,
       });
       const { title, introduction, activities, materials, assessment } = data.plan;
-      await updateLesson(lesson.id, { title, introduction, activities, materials, assessment });
+      await updateLesson(lesson.id, { title, introduction, activities, assessment });
+      return { title, introduction, activities, materials, assessment };
     } catch (err) {
       setError((err as Error).message);
+      return null;
     } finally {
       setBusy(null);
     }
@@ -859,7 +870,16 @@ function LessonCard({
   goalUsage: Record<number, { lessonId: number; lessonNumber: number }[]>;
   busy: string | null;
   onSave: (id: number, patch: Record<string, unknown>) => Promise<void>;
-  onGeneratePlan: (lesson: Lesson, goalIds: number[]) => Promise<void>;
+  onGeneratePlan: (
+    lesson: Lesson,
+    goalIds: number[]
+  ) => Promise<{
+    title: string;
+    introduction: string;
+    activities: string;
+    materials: string;
+    assessment: string;
+  } | null>;
   onGenerateAssignments: (lesson: Lesson) => Promise<void>;
   onDeleteAssignment: (lessonId: number, id: number) => Promise<void>;
 }) {
@@ -1012,7 +1032,16 @@ function LessonCard({
               {saving ? "Opslaan..." : "Les opslaan"}
             </button>
             <button
-              onClick={() => onGeneratePlan(lesson, selectedGoals)}
+              onClick={async () => {
+                const plan = await onGeneratePlan(lesson, selectedGoals);
+                if (plan) {
+                  setTitle(plan.title ?? "");
+                  setIntroduction(plan.introduction ?? "");
+                  setActivities(plan.activities ?? "");
+                  setMaterials(plan.materials ?? "");
+                  setAssessment(plan.assessment ?? "");
+                }
+              }}
               className="btn-secondary"
               disabled={busy === `lesson-${lesson.id}`}
             >
