@@ -80,6 +80,9 @@ model LearningGoal {
   module              Module?            @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   trajectId           Int?
   traject             Traject?          @relation(fields: [trajectId], references: [id], onDelete: Cascade)
+  parentGoalId        Int?
+  parentGoal          LearningGoal?      @relation("GoalHierarchy", fields: [parentGoalId], references: [id], onDelete: SetNull)
+  childGoals          LearningGoal[]     @relation("GoalHierarchy")
   lessons             LessonGoal[]
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt

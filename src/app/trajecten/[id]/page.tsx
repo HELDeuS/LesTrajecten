@@ -19,8 +19,14 @@ export default async function TrajectPage({ params }: { params: Promise<{ id: st
       modules: {
         orderBy: { order: "asc" },
         include: {
-          goals: { orderBy: { order: "asc" } },
-          lessons: { orderBy: { numberInModule: "asc" }, include: { goals: { include: { learningGoal: true } }, assignments: true } },
+          goals: { orderBy: { order: "asc" }, include: { parentGoal: { select: { id: true, title: true } } } },
+          lessons: {
+            orderBy: { numberInModule: "asc" },
+            include: {
+              goals: { include: { learningGoal: { include: { parentGoal: { select: { id: true, title: true } } } } } },
+              assignments: true,
+            },
+          },
         },
       },
     },

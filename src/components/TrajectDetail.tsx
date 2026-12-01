@@ -5,7 +5,15 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import TrajectGoals from "./TrajectGoals";
 
-type Goal = { id: number; title: string; description: string; bloomLevel: string | null; scope: string };
+type Goal = {
+  id: number;
+  title: string;
+  description: string;
+  bloomLevel: string | null;
+  scope: string;
+  parentGoalId?: number | null;
+  parentGoal?: { id: number; title: string } | null;
+};
 type Module = {
   id: number;
   title: string;
@@ -59,11 +67,8 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
   const totalWeeks = modules.reduce((s, m) => s + m.weeks, 0);
   const totalLessons = modules.reduce((s, m) => s + m.lessons.length, 0);
 
-  const allGoals = [
-    ...trajectGoals.map((g) => ({ ...g, scope: "TRAJECT" })),
-    ...(traject.qualificationFile?.goals.map((g) => ({ ...g, scope: "GENERAL" })) || []),
-    ...modules.flatMap((m) => m.goals.map((g) => ({ ...g, scope: "MODULE" }))),
-  ];
+  const trajectGoalList = trajectGoals.map((g) => ({ ...g, scope: "TRAJECT" }));
+  const generalGoals = (traject.qualificationFile?.goals || []).map((g) => ({ ...g, scope: "GENERAL" }));
 
   async function api(url: string, method: string, body?: unknown) {
     const res = await fetch(url, {
@@ -119,6 +124,16 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
     }
   }
 
+  async function linkModuleGoal(goalId: number, parentGoalId: string) {
+    setError(null);
+    try {
+      await api("/api/goals", "PATCH", { id: goalId, parentGoalId: parentGoalId ? Number(parentGoalId) : null });
+      await reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   async function generateModuleGoals(moduleId: number) {
     setBusy(`module-${moduleId}`);
     setError(null);
@@ -128,8 +143,19 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
         moduleId,
         subject: traject.subject,
       });
+      const sourceGoals = trajectGoals.length ? trajectGoals : traject.qualificationFile?.goals || [];
       for (const g of data.goals) {
-        await api("/api/goals", "POST", { scope: "MODULE", moduleId, ...g });
+        const parentGoalId =
+          typeof g.parentGoalIndex === "number" ? sourceGoals[g.parentGoalIndex]?.id ?? null : null;
+        await api("/api/goals", "POST", {
+          scope: "MODULE",
+          moduleId,
+          trajectId: traject.id,
+          title: g.title,
+          description: g.description,
+          bloomLevel: g.bloomLevel || null,
+          parentGoalId,
+        });
       }
       await reload();
     } catch (err) {
@@ -211,6 +237,44 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
         onChange={(gs) => setTrajectGoals(gs.map((g) => ({ ...g, scope: "TRAJECT" })))}
       />
 
+      {trajectGoals.length > 0 && (
+        <section className="card p-6 space-y-3">
+          <div>
+            <h2 className="font-semibold text-lg">Dekkingscheck trajectdoelen</h2>
+            <p className="text-sm text-slate-500">
+              Per trajectdoel zie je aan hoeveel moduledoelen (en in hoeveel lessen) het gekoppeld is. Zo controleer
+              je of elk trajectdoel ergens in een periode daadwerkelijk wordt behandeld.
+            </p>
+          </div>
+          <ul className="space-y-2">
+            {trajectGoals.map((tg) => {
+              const childGoals = modules.flatMap((m) => m.goals.filter((g) => g.parentGoalId === tg.id));
+              const lessonCount = modules
+                .flatMap((m) => m.lessons)
+                .filter((l) => l.goals.some((lg) => childGoals.some((cg) => cg.id === lg.learningGoalId))).length;
+              return (
+                <li
+                  key={tg.id}
+                  className="border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-4"
+                >
+                  <span className="text-sm font-medium">{tg.title}</span>
+                  {childGoals.length === 0 ? (
+                    <span className="badge bg-red-50 text-red-700 whitespace-nowrap">
+                      ⚠ niet gedekt in een periode
+                    </span>
+                  ) : (
+                    <span className="badge bg-emerald-50 text-emerald-700 whitespace-nowrap">
+                      {childGoals.length} moduledoel{childGoals.length === 1 ? "" : "en"} · {lessonCount}{" "}
+                      les{lessonCount === 1 ? "" : "sen"}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {modules.map((m, mi) => (
         <section key={m.id} className="card p-6 space-y-4">
           <div className="flex items-start justify-between gap-4">
@@ -255,15 +319,35 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
           {m.goals.length > 0 && (
             <details className="border border-slate-200 rounded-lg p-3">
               <summary className="text-sm font-medium cursor-pointer">Leerdoelen ({m.goals.length})</summary>
-              <ul className="mt-2 space-y-1">
+              <ul className="mt-2 space-y-2">
                 {m.goals.map((g) => (
-                  <li key={g.id} className="text-sm text-slate-600 flex gap-2">
-                    <span className="text-indigo-500">◆</span>
-                    <span>
-                      <span className="font-medium">{g.title}</span>
-                      {g.bloomLevel && <span className="badge bg-violet-50 text-violet-700 ml-1">{g.bloomLevel}</span>}
-                      <span className="text-slate-500"> — {g.description}</span>
+                  <li key={g.id} className="text-sm text-slate-600 flex gap-2 items-start justify-between">
+                    <span className="flex gap-2">
+                      <span className="text-indigo-500">◆</span>
+                      <span>
+                        <span className="font-medium">{g.title}</span>
+                        {g.bloomLevel && (
+                          <span className="badge bg-violet-50 text-violet-700 ml-1">{g.bloomLevel}</span>
+                        )}
+                        {g.parentGoal && (
+                          <span className="badge bg-indigo-50 text-indigo-700 ml-1">→ {g.parentGoal.title}</span>
+                        )}
+                        <span className="text-slate-500"> — {g.description}</span>
+                      </span>
                     </span>
+                    <select
+                      className="input text-xs px-1 py-0.5 w-52 shrink-0"
+                      value={g.parentGoalId ?? ""}
+                      onChange={(e) => linkModuleGoal(g.id, e.target.value)}
+                      title="Koppel dit moduledoel aan een trajectdoel"
+                    >
+                      <option value="">geen koppeling</option>
+                      {trajectGoals.map((tg) => (
+                        <option key={tg.id} value={tg.id}>
+                          {tg.title}
+                        </option>
+                      ))}
+                    </select>
                   </li>
                 ))}
               </ul>
@@ -275,7 +359,8 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
               <LessonCard
                 key={lesson.id}
                 lesson={lesson}
-                allGoals={allGoals}
+                moduleGoals={m.goals}
+                otherGoals={[...trajectGoalList, ...generalGoals]}
                 busy={busy}
                 onSave={updateLesson}
                 onGeneratePlan={generateLessonPlan}
@@ -333,7 +418,8 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
 
 function LessonCard({
   lesson,
-  allGoals,
+  moduleGoals,
+  otherGoals,
   busy,
   onSave,
   onGeneratePlan,
@@ -341,7 +427,8 @@ function LessonCard({
   onDeleteAssignment,
 }: {
   lesson: Lesson;
-  allGoals: (Goal & { scope: string })[];
+  moduleGoals: Goal[];
+  otherGoals: (Goal & { scope: string })[];
   busy: string | null;
   onSave: (id: number, patch: Record<string, unknown>) => Promise<void>;
   onGeneratePlan: (lesson: Lesson, goalIds: number[]) => Promise<void>;
@@ -360,6 +447,23 @@ function LessonCard({
 
   function toggleGoal(id: number) {
     setSelectedGoals((prev) => (prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id]));
+  }
+
+  function goalCheckbox(g: Goal, label: string) {
+    return (
+      <label key={g.id} className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={selectedGoals.includes(g.id)}
+          onChange={() => toggleGoal(g.id)}
+        />
+        <span>
+          {g.title}
+          <span className="badge bg-slate-100 text-slate-500 ml-1">{label}</span>
+        </span>
+      </label>
+    );
   }
 
   async function save() {
@@ -409,24 +513,34 @@ function LessonCard({
 
           <div>
             <p className="label">Gekoppelde leerdoelen</p>
-            <div className="grid md:grid-cols-2 gap-1 max-h-48 overflow-y-auto border border-slate-200 rounded-lg p-3">
-              {allGoals.length === 0 && <p className="text-sm text-slate-400">Geen leerdoelen beschikbaar.</p>}
-              {allGoals.map((g) => (
-                <label key={g.id} className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={selectedGoals.includes(g.id)}
-                    onChange={() => toggleGoal(g.id)}
-                  />
-                  <span>
-                    {g.title}
-                    <span className="badge bg-slate-100 text-slate-500 ml-1">
-                      {g.scope === "GENERAL" ? "algemeen" : g.scope === "TRAJECT" ? "traject" : "module"}
-                    </span>
-                  </span>
-                </label>
-              ))}
+            <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg p-3 space-y-3">
+              {moduleGoals.length === 0 && otherGoals.length === 0 && (
+                <p className="text-sm text-slate-400">Geen leerdoelen beschikbaar.</p>
+              )}
+              {moduleGoals.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-indigo-600 uppercase mb-1">Doelen van deze periode</p>
+                  <div className="grid md:grid-cols-2 gap-1">
+                    {moduleGoals.map((g) => goalCheckbox(g, "periode"))}
+                  </div>
+                </div>
+              )}
+              {otherGoals.filter((g) => g.scope === "TRAJECT").length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mb-1">Trajectdoelen</p>
+                  <div className="grid md:grid-cols-2 gap-1">
+                    {otherGoals.filter((g) => g.scope === "TRAJECT").map((g) => goalCheckbox(g, "traject"))}
+                  </div>
+                </div>
+              )}
+              {otherGoals.filter((g) => g.scope === "GENERAL").length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mb-1">Algemene doelen (dossier)</p>
+                  <div className="grid md:grid-cols-2 gap-1">
+                    {otherGoals.filter((g) => g.scope === "GENERAL").map((g) => goalCheckbox(g, "algemeen"))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

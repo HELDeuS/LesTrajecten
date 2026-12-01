@@ -3,7 +3,7 @@ import { withAuth } from "@/lib/api";
 import { db } from "@/lib/db";
 import { AiError, logGeneration, aiJson } from "@/lib/ai";
 
-type GoalItem = { title: string; description: string; bloomLevel?: string };
+type GoalItem = { title: string; description: string; bloomLevel?: string; parentGoalIndex?: number | null };
 
 const NL_SYSTEM =
   "Je bent een expert in het Nederlands mbo-onderwijs en curriculumontwerp. " +
@@ -186,13 +186,13 @@ async function generateModuleGoals(
   }
   const moduleIndex = module.traject.modules.findIndex((m) => m.id === module.id);
   const goalText = sourceGoals
-    .map((g) => `- ${g.title}: ${g.description}${g.bloomLevel ? ` (Bloom: ${g.bloomLevel})` : ""}`)
+    .map((g, i) => `- [${i}] ${g.title}: ${g.description}${g.bloomLevel ? ` (Bloom: ${g.bloomLevel})` : ""}`)
     .join("\n");
   const input = `Vak: ${module.traject.subject}\nModule/periode ${moduleIndex + 1} van ${module.traject.modules.length}: ${module.title} (${module.weeks} weken)\n${module.description || ""}\nTrajectbrede leerdoelen:\n${goalText}\nExtra context: ${body.context || "geen"}`;
   const result = await aiJson<{ goals: GoalItem[] }>(
     NL_SYSTEM,
-    `Verdeel de onderstaande trajectbrede leerdoelen over deze periode van het traject. Kies de doelen die logisch in deze periode thuishoren (rekening houdend met de positie van de periode in het traject), en werk ze uit naar concrete, toetsbare leerdoelen en leeruitkomsten voor deze periode. Bepaal zelf een passende complexiteit: beginperiodes starten met lagere Bloom-niveaus (kennen/begrijpen/toepassen), latere periodes werken toe op hogere niveaus (analyseren/evalueren/creëren) en integratie van eerdere periodes. Maximaal 10 doelen.\n\n${input}\n\n` +
-      `Antwoord als JSON: {"goals": [{"title": "...", "description": "...", "bloomLevel": "..."}]}`
+    `Verdeel de onderstaande trajectbrede leerdoelen over deze periode van het traject. Kies de doelen die logisch in deze periode thuishoren (rekening houdend met de positie van de periode in het traject), en werk ze uit naar concrete, toetsbare leerdoelen en leeruitkomsten voor deze periode. Bepaal zelf een passende complexiteit: beginperiodes starten met lagere Bloom-niveaus (kennen/begrijpen/toepassen), latere periodes werken toe op hogere niveaus (analyseren/evalueren/creëren) en integratie van eerdere periodes. Maximaal 10 doelen. Geef per periode-doel ook "parentGoalIndex" mee: het nummer (0-based, zoals in [n] in bovenstaande lijst) van het trajectbrede leerdoel dat dit doel uitwerkt; gebruik null als het niet direct aan één trajectdoel hangt.\n\n${input}\n\n` +
+      `Antwoord als JSON: {"goals": [{"title": "...", "description": "...", "bloomLevel": "...", "parentGoalIndex": 0}]}`
   );
   await logGeneration(userId, "module-goals", input, JSON.stringify(result));
   return NextResponse.json({ goals: result.goals ?? [] });
