@@ -9,6 +9,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const traject = await db.traject.findFirst({
       where: { id, ...(user.role === "ADMIN" ? {} : { ownerId: user.id }) },
       include: {
+        goals: { where: { scope: "TRAJECT" }, orderBy: { order: "asc" } },
         qualificationFile: { include: { goals: { where: { scope: "GENERAL" }, orderBy: { order: "asc" } } } },
         modules: {
           orderBy: { order: "asc" },

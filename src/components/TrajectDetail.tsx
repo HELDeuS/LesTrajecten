@@ -67,6 +67,8 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [newModule, setNewModule] = useState({ title: "", description: "", weeks: "6" });
   const [finalProposal, setFinalProposal] = useState<FinalProposal | null>(null);
+  const [moduleGoalSel, setModuleGoalSel] = useState<Record<number, number[] | null>>({});
+  const [moduleContext, setModuleContext] = useState<Record<number, string>>({});
 
   const totalWeeks = modules.reduce((s, m) => s + m.weeks, 0);
   const totalLessons = modules.reduce((s, m) => s + m.lessons.length, 0);
@@ -138,16 +140,29 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
     }
   }
 
+  function toggleModuleGoal(moduleId: number, goalId: number) {
+    setModuleGoalSel((prev) => {
+      const all = trajectGoals.map((g) => g.id);
+      const base = prev[moduleId] ?? all;
+      const next = base.includes(goalId) ? base.filter((x) => x !== goalId) : [...base, goalId];
+      return { ...prev, [moduleId]: next.length === all.length ? null : next };
+    });
+  }
+
   async function generateModuleGoals(moduleId: number) {
     setBusy(`module-${moduleId}`);
     setError(null);
     try {
+      const sel = moduleGoalSel[moduleId] ?? null;
       const data = await api("/api/ai/generate", "POST", {
         kind: "module-goals",
         moduleId,
         subject: traject.subject,
+        context: moduleContext[moduleId] || "",
+        goalIds: sel ?? undefined,
       });
-      const sourceGoals = trajectGoals.length ? trajectGoals : traject.qualificationFile?.goals || [];
+      let sourceGoals = trajectGoals.length ? trajectGoals : traject.qualificationFile?.goals || [];
+      if (sel) sourceGoals = sourceGoals.filter((g) => sel.includes(g.id));
       for (const g of data.goals) {
         const parentGoalId =
           typeof g.parentGoalIndex === "number" ? sourceGoals[g.parentGoalIndex]?.id ?? null : null;
@@ -359,6 +374,56 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
               </div>
             </div>
           </div>
+
+          <details className="border border-slate-200 rounded-lg p-3">
+            <summary className="text-sm font-medium cursor-pointer">
+              AI-instellingen voor deze periode (doelen + context)
+            </summary>
+            <div className="mt-3 space-y-3">
+              {trajectGoals.length > 0 ? (
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                    Trajectdoelen die in deze periode aan bod komen
+                  </p>
+                  <div className="grid md:grid-cols-2 gap-1 max-h-40 overflow-y-auto border border-slate-200 rounded-lg p-2">
+                    {trajectGoals.map((tg) => {
+                      const sel = moduleGoalSel[m.id] ?? null;
+                      const checked = sel === null ? true : sel.includes(tg.id);
+                      return (
+                        <label key={tg.id} className="flex items-start gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={checked}
+                            onChange={() => toggleModuleGoal(m.id, tg.id)}
+                          />
+                          <span>{tg.title}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Alles aangevinkt = alle trajectdoelen mogen in deze periode aan bod komen. Vink uit wat hier
+                    niet thuishoort.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
+                  Genereer eerst trajectbrede leerdoelen bovenaan, dan kun je hier per periode selecteren welke
+                  daarvan aan bod komen.
+                </p>
+              )}
+              <div>
+                <label className="label">Extra context voor de AI (optioneel)</label>
+                <input
+                  className="input"
+                  placeholder="bijv. deze periode is praktisch gericht; theorie van latere periodes nog niet gebruiken"
+                  value={moduleContext[m.id] || ""}
+                  onChange={(e) => setModuleContext({ ...moduleContext, [m.id]: e.target.value })}
+                />
+              </div>
+            </div>
+          </details>
 
           {m.goals.length > 0 && (
             <details className="border border-slate-200 rounded-lg p-3">

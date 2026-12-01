@@ -163,7 +163,7 @@ ${input}
 
 async function generateModuleGoals(
   userId: number,
-  body: { moduleId: number; subject: string; context?: string }
+  body: { moduleId: number; subject: string; context?: string; goalIds?: number[] }
 ) {
   const module = await db.module.findUnique({
     where: { id: Number(body.moduleId) },
@@ -180,10 +180,16 @@ async function generateModuleGoals(
   if (!module) throw new AiError("Module niet gevonden.", 404);
   const trajectGoals = module.traject.goals;
   const generalGoals = module.traject.qualificationFile?.goals ?? [];
-  const sourceGoals = trajectGoals.length ? trajectGoals : generalGoals;
+  let sourceGoals = trajectGoals.length ? trajectGoals : generalGoals;
+  if (body.goalIds?.length) {
+    const selected = new Set(body.goalIds.map(Number));
+    sourceGoals = sourceGoals.filter((g) => selected.has(g.id));
+  }
   if (!sourceGoals.length) {
     throw new AiError(
-      "Er zijn nog geen trajectbrede leerdoelen. Genereer eerst leerdoelen voor het traject (of algemene doelen bij het dossier).",
+      body.goalIds?.length
+        ? "Geen van de geselecteerde doelen is beschikbaar voor deze periode. Pas de selectie aan."
+        : "Er zijn nog geen trajectbrede leerdoelen. Genereer eerst leerdoelen voor het traject (of algemene doelen bij het dossier).",
       400
     );
   }
