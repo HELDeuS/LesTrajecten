@@ -31,6 +31,9 @@ run_as git pull
 echo "==> Dependencies (volledig, incl. dev)..."
 run_as npm install --no-audit --no-fund
 
+echo "==> Databaseschema synchroniseren (prisma db push)..."
+run_as npx prisma db push
+
 echo "==> Productie-build..."
 run_as npm run build
 

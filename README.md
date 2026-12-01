@@ -95,7 +95,7 @@ sudo chown -R www-data:www-data /opt/lestrajecten
 sudo systemctl restart lestrajecten
 ```
 
-Zonder dit krijg je de fout `attempt to write a readonly database` bij het opslaan (SQLite heeft schrijfrechten nodig op de map én het databasebestand). Update in één keer met `sudo bash update.sh` (git pull, build, eigenaarschap en herstart).
+Zonder dit krijg je de fout `attempt to write a readonly database` bij het opslaan (SQLite heeft schrijfrechten nodig op de map én het databasebestand). Update in één keer met `sudo bash update.sh` (git pull, prisma db push, build, eigenaarschap en herstart).
 
 Zet daarna een reverse proxy (bijv. nginx of Caddy) met HTTPS voor de server.
 
