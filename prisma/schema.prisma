@@ -16,6 +16,7 @@ enum GoalScope {
   GENERAL
   TRAJECT
   MODULE
+  LES
 }
 
 model User {

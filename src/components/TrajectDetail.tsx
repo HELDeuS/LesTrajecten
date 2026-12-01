@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import TrajectGoals from "./TrajectGoals";
 
 type Goal = {
@@ -75,6 +75,14 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
 
   const trajectGoalList = trajectGoals.map((g) => ({ ...g, scope: "TRAJECT" }));
   const generalGoals = (traject.qualificationFile?.goals || []).map((g) => ({ ...g, scope: "GENERAL" }));
+  const goalUsage: Record<number, { lessonId: number; lessonNumber: number }[]> = {};
+  for (const m of modules) {
+    for (const l of m.lessons) {
+      for (const lg of l.goals) {
+        (goalUsage[lg.learningGoalId] ||= []).push({ lessonId: l.id, lessonNumber: l.number });
+      }
+    }
+  }
 
   async function api(url: string, method: string, body?: unknown) {
     const res = await fetch(url, {
@@ -482,6 +490,7 @@ export default function TrajectDetail({ traject }: { traject: Traject }) {
                 lesson={lesson}
                 moduleGoals={m.goals}
                 otherGoals={[...trajectGoalList, ...generalGoals]}
+                goalUsage={goalUsage}
                 busy={busy}
                 onSave={updateLesson}
                 onGeneratePlan={generateLessonPlan}
@@ -649,6 +658,7 @@ function LessonCard({
   lesson,
   moduleGoals,
   otherGoals,
+  goalUsage,
   busy,
   onSave,
   onGeneratePlan,
@@ -658,6 +668,7 @@ function LessonCard({
   lesson: Lesson;
   moduleGoals: Goal[];
   otherGoals: (Goal & { scope: string })[];
+  goalUsage: Record<number, { lessonId: number; lessonNumber: number }[]>;
   busy: string | null;
   onSave: (id: number, patch: Record<string, unknown>) => Promise<void>;
   onGeneratePlan: (lesson: Lesson, goalIds: number[]) => Promise<void>;
@@ -674,11 +685,22 @@ function LessonCard({
   const [selectedGoals, setSelectedGoals] = useState<number[]>(lesson.goals.map((g) => g.learningGoalId));
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    setTitle(lesson.title);
+    setDate(lesson.date ? lesson.date.slice(0, 10) : "");
+    setIntroduction(lesson.introduction || "");
+    setActivities(lesson.activities || "");
+    setMaterials(lesson.materials || "");
+    setAssessment(lesson.assessment || "");
+    setSelectedGoals(lesson.goals.map((g) => g.learningGoalId));
+  }, [lesson]);
+
   function toggleGoal(id: number) {
     setSelectedGoals((prev) => (prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id]));
   }
 
   function goalCheckbox(g: Goal, label: string) {
+    const usedElsewhere = (goalUsage[g.id] || []).filter((u) => u.lessonId !== lesson.id);
     return (
       <label key={g.id} className="flex items-start gap-2 text-sm">
         <input
@@ -690,6 +712,11 @@ function LessonCard({
         <span>
           {g.title}
           <span className="badge bg-slate-100 text-slate-500 ml-1">{label}</span>
+          {usedElsewhere.length > 0 && (
+            <span className="badge bg-amber-50 text-amber-700 ml-1">
+              al in les {usedElsewhere.map((u) => u.lessonNumber).join(", ")}
+            </span>
+          )}
         </span>
       </label>
     );

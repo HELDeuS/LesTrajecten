@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     }
     const goal = await db.learningGoal.create({
       data: {
-        scope: scope === "MODULE" ? "MODULE" : scope === "TRAJECT" ? "TRAJECT" : "GENERAL",
+        scope: ["GENERAL", "TRAJECT", "MODULE", "LES"].includes(scope) ? scope : "GENERAL",
         title,
         description,
         bloomLevel: bloomLevel || null,

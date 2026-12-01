@@ -37,6 +37,9 @@ export async function POST(req: NextRequest) {
       if (kind === "final-assignment") {
         return await generateFinalAssignment(user.id, body);
       }
+      if (kind === "lesson-goals") {
+        return await generateLessonGoals(user.id, body);
+      }
       return NextResponse.json({ error: "Onbekend generatietype." }, { status: 400 });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -243,6 +246,40 @@ async function generateLessonPlan(
   return NextResponse.json({ plan: result });
 }
 
+async function generateLessonGoals(userId: number, body: { moduleId: number; context?: string }) {
+  const module = await db.module.findUnique({
+    where: { id: Number(body.moduleId) },
+    include: {
+      traject: true,
+      goals: { orderBy: { order: "asc" }, include: { parentGoal: true } },
+      lessons: { orderBy: { numberInModule: "asc" } },
+    },
+  });
+  if (!module) throw new AiError("Module niet gevonden.", 404);
+  if (!module.goals.length) {
+    throw new AiError("Maak eerst moduledoelen voor deze periode (via 'AI verdeel doelen over periode').", 400);
+  }
+  const moduleGoalText = module.goals
+    .map((g, i) => `- [${i}] id=${g.id} ${g.title}: ${g.description}${g.parentGoal ? ` (trajectdoel: ${g.parentGoal.title})` : ""}`)
+    .join("\n");
+  const lessonText = module.lessons
+    .map((l) => `- les ${l.numberInModule} (id=${l.id}, week ${l.week}): ${l.title}`)
+    .join("\n");
+  const input = `Vak: ${module.traject.subject}\nPeriode: ${module.title} (${module.weeks} weken)\n${module.description || ""}\nModuledoelen:\n${moduleGoalText}\nLessen:\n${lessonText}\nExtra context: ${body.context || "geen"}`;
+  const result = await aiJson<{
+    lessons: {
+      lessonId: number;
+      goals: { title: string; description: string; bloomLevel?: string; parentGoalId?: number }[];
+    }[];
+  }>(
+    NL_SYSTEM,
+    `Verdeel de moduledoelen van deze periode over de individuele lessen: genereer per les 1-3 concrete, toetsbare lesdoelen die samen de moduledoelen dekken. Gebruik per lesdoel "parentGoalId" met het id van het moduledoel dat het uitwerkt (zie id=... in bovenstaande lijst). Bouw op in complexiteit: lagere Bloom-niveaus aan het begin van de periode, hogere niveaus later. Gebruik ALLEEN bestaande lessonId's uit bovenstaande lijst.\n\n${input}\n\n` +
+      `Antwoord als JSON: {"lessons": [{"lessonId": 0, "goals": [{"title": "...", "description": "...", "bloomLevel": "...", "parentGoalId": 0}]}]}`
+  );
+  await logGeneration(userId, "lesson-goals", input, JSON.stringify(result));
+  return NextResponse.json({ lessons: result.lessons ?? [] });
+}
+
 async function generateFinalAssignment(userId: number, body: { moduleId: number; context?: string }) {
   const module = await db.module.findUnique({
     where: { id: Number(body.moduleId) },
@@ -259,10 +296,10 @@ async function generateFinalAssignment(userId: number, body: { moduleId: number;
       .join("\n") || "geen moduledoelen";
   const trajectGoalText =
     module.traject.goals.map((g) => `- ${g.title}: ${g.description}`).join("\n") || "geen trajectdoelen";
-  const input = `Vak: ${module.traject.subject}\nPeriode: ${module.title} (${module.weeks} weken)\nModuledoelen:\n${goalText}\nTrajectdoelen:\n${trajectGoalText}\nLessen in deze periode: ${module.lessons.map((l) => l.title).join("; ") || "geen"}\nExtra context: ${body.context || "geen"}`;
+  const input = `Vak: ${module.traject.subject}\nPeriode: ${module.title} (${module.weeks} weken)\nBeschrijving periode: ${module.description || "geen"}\nModuledoelen:\n${goalText}\nTrajectdoelen:\n${trajectGoalText}\nLessen in deze periode: ${module.lessons.map((l) => l.title).join("; ") || "geen"}\nExtra context: ${body.context || "geen"}`;
   const result = await aiJson<{ title: string; description: string; criteria: string }>(
     NL_SYSTEM,
-    `Ontwerp \u00e9\u00e9n doorlopende eindopdracht voor deze periode, die aan het einde van de periode wordt opgeleverd en alle moduledoelen dekt. Beschrijf het eindproduct, de oplevervorm (wat moet ingeleverd worden en wanneer) en concrete beoordelingscriteria gekoppeld aan de leerdoelen.\n\n${input}\n\n` +
+    `Ontwerp \u00e9\u00e9n doorlopende eindopdracht voor deze periode, opgeleverd aan het einde van de periode. Baseer de opdracht strikt op bovenstaande moduledoelen, trajectdoelen en de beschrijving van de periode: het eindproduct moet die doelen dekken en mag niets bevatten dat daarbuiten ligt. De titel is een korte, concrete opdrachtnaam (niet de titel van de periode). In "description" beschrijf je het eindproduct en de oplevervorm (wat en wanneer inleveren); in "criteria" concrete, toetsbare beoordelingscriteria per leerdoel.\n\n${input}\n\n` +
       `Antwoord als JSON: {"title": "...", "description": "...", "criteria": "..."}`
   );
   await logGeneration(userId, "final-assignment", input, JSON.stringify(result));
