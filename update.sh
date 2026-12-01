@@ -13,6 +13,11 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
+# EIGENAARSCHAP EERST: eerdere git pull/npm als root laat root-bestanden achter,
+# waardoor latere stappen als www-data falen (EACCES op package-lock.json e.d.).
+echo "==> Eigenaarschap naar $APP_USER (vóór alles)..."
+chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+
 # npm als www-data: geef een schrijfbare HOME en cache (www-data heeft /var/www niet)
 mkdir -p "$APP_DIR/.npm-cache"
 chown "$APP_USER:$APP_USER" "$APP_DIR/.npm-cache"
@@ -21,7 +26,7 @@ run_as() {
 }
 
 echo "==> Nieuwste versie ophalen..."
-sudo -u "$APP_USER" git pull 2>/dev/null || git pull
+run_as git pull
 
 echo "==> Dependencies (volledig, incl. dev)..."
 run_as npm install --no-audit --no-fund
